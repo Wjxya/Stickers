@@ -16,6 +16,9 @@
   .wrap{max-width:520px;margin:0 auto;padding:0 16px}
   @media(min-width:900px){.wrap{max-width:1040px;display:grid;grid-template-columns:1fr 430px;gap:32px;align-items:start}}
   #c{width:100%;aspect-ratio:1;border-radius:22px;background:#ececf0;touch-action:none;display:block}
+  #stage{position:relative}
+  #rot{position:absolute;right:12px;bottom:12px;width:44px;height:44px;border-radius:50%;border:0;
+    background:rgba(255,255,255,.9);color:#111;font-size:22px;box-shadow:0 2px 8px rgba(0,0,0,.18);padding:0}
   #photos{display:flex;gap:8px;overflow-x:auto;padding:12px 0 8px;scrollbar-width:none}
   .add,.th{flex:0 0 56px;height:56px;border-radius:12px;border:0;padding:0;overflow:hidden}
   .add{background:#f2f2f7;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:300;color:#111}
@@ -67,7 +70,7 @@
 <header>Sticker</header>
 <div class="wrap">
   <div>
-    <canvas id="c" width="1024" height="1024"></canvas>
+    <div id="stage"><canvas id="c" width="1024" height="1024"></canvas><button id="rot" title="90° 회전" aria-label="90도 회전">↻</button></div>
     <div id="photos"><label class="add" title="사진 추가">+<input id="f" type="file" accept="image/*" multiple></label></div>
   </div>
   <div>
@@ -102,7 +105,7 @@ const S=1024, K=.84, PAPER='#fffdf8', PI=Math.PI;
 const cv=(w=S,h=S)=>{const o=document.createElement('canvas');o.width=w;o.height=h;return o};
 const $=id=>document.getElementById(id);
 const main=$('c'), x=main.getContext('2d');
-const st={img:null,imgId:0,url:'',shape:'circle',text:'7',ox:512,oy:512,sc:1,
+const st={img:null,imgId:0,url:'',shape:'circle',text:'7',ox:512,oy:512,sc:1,rot:0,
   bg:'none',bgA:1,bStyle:'none',bCol:'#ffffff',bW:36,shadow:false,pal:[],bgCustom:'',bCustom:''};
 
 // ================= 모양 =================
@@ -220,7 +223,8 @@ function blurLayer(){return slot('blur',st.imgId,()=>{const i=st.img;
   const o=cv(),g=o.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(b,0,0,S,S);g.fillStyle='rgba(255,255,255,.12)';g.fillRect(0,0,S,S);return o})}
 
 const P=cv(),pg=P.getContext('2d');
-function drawPhoto(g){const i=st.img;g.drawImage(i,st.ox-i.width*st.sc/2,st.oy-i.height*st.sc/2,i.width*st.sc,i.height*st.sc)}
+function drawPhoto(g){const i=st.img,w=i.width*st.sc,h=i.height*st.sc;
+  g.save();g.translate(st.ox,st.oy);g.rotate(st.rot);g.drawImage(i,-w/2,-h/2,w,h);g.restore()}
 function photoLayer(){pg.globalCompositeOperation='source-over';pg.clearRect(0,0,S,S);drawPhoto(pg);
   pg.globalCompositeOperation='destination-in';pg.drawImage(masks().photo,0,0);pg.globalCompositeOperation='source-over';return P}
 function paintBg(g){const b=st.bg;if(b==='none')return;g.save();g.globalAlpha=st.bgA;
@@ -257,7 +261,7 @@ function selectPhoto(i){
   const p=photos[i];cur=i;
   const im=new Image();
   im.onload=()=>{st.img=im;st.imgId++;st.url=p.url;st.pal=extract(im);
-    st.sc=S*K*.98/Math.min(im.width,im.height);st.ox=st.oy=512;
+    st.sc=S*K*.98/Math.min(im.width,im.height);st.ox=st.oy=512;st.rot=0;
     drawThumbs();drawBgSw();drawBorderCols();req()};
   im.src=p.url;
 }
@@ -324,17 +328,22 @@ $('bW').oninput=e=>{st.bW=+e.target.value;$('bWv').textContent=e.target.value;re
 $('shadow').onclick=e=>{st.shadow=!st.shadow;e.target.textContent=st.shadow?'켬':'끔';e.target.classList.toggle('on',st.shadow);req()};
 
 // ================= 이동 / 확대 =================
-const ptr=new Map();let lastD=0,lastTap=0;
+const ptr=new Map();let lastD=0,lastA=null,lastTap=0;
 const ratio=()=>S/main.getBoundingClientRect().width;
-main.onpointerdown=e=>{main.setPointerCapture(e.pointerId);ptr.set(e.pointerId,e);lastD=0;
+const Q=PI/2,snap=()=>{const n=Math.round(st.rot/Q);if(Math.abs(st.rot-n*Q)<5*PI/180)st.rot=n*Q}; // 0/90/180/270° 근처면 딱 맞춤
+main.onpointerdown=e=>{try{main.setPointerCapture(e.pointerId)}catch(_){}ptr.set(e.pointerId,e);lastD=0;lastA=null;
   if(!st.img)return;dragging=true;
-  const now=Date.now();if(ptr.size===1&&now-lastTap<300){st.sc=S*K*.98/Math.min(st.img.width,st.img.height);st.ox=st.oy=512}lastTap=now;req()};
-main.onpointerup=main.onpointercancel=e=>{ptr.delete(e.pointerId);lastD=0;if(!ptr.size){dragging=false;req()}};
+  const now=Date.now();if(ptr.size===1&&now-lastTap<300){st.sc=S*K*.98/Math.min(st.img.width,st.img.height);st.ox=st.oy=512;st.rot=0}lastTap=now;req()};
+main.onpointerup=main.onpointercancel=e=>{ptr.delete(e.pointerId);lastD=0;lastA=null;if(!ptr.size){dragging=false;snap();req()}};
+$('rot').onclick=()=>{if(!st.img)return;st.rot=(Math.round(st.rot/Q)+1)*Q;req()};
 main.onpointermove=e=>{
   if(!ptr.has(e.pointerId)||!st.img)return;
   const prev=ptr.get(e.pointerId);ptr.set(e.pointerId,e);
   if(ptr.size===1){st.ox+=(e.clientX-prev.clientX)*ratio();st.oy+=(e.clientY-prev.clientY)*ratio()}
-  else if(ptr.size===2){const[a,b]=[...ptr.values()],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);if(lastD)st.sc*=d/lastD;lastD=d}
+  else if(ptr.size===2){const[a,b]=[...ptr.values()],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),
+      an=Math.atan2(b.clientY-a.clientY,b.clientX-a.clientX);
+    if(lastD)st.sc*=d/lastD;lastD=d;
+    if(lastA!==null){let da=an-lastA;if(da>PI)da-=2*PI;if(da<-PI)da+=2*PI;st.rot+=da}lastA=an}
   req();
 };
 main.addEventListener('wheel',e=>{if(!st.img)return;e.preventDefault();st.sc*=e.deltaY<0?1.05:.95;req()},{passive:false});
